@@ -1,0 +1,31 @@
+# Render reads this file to set up the site. Render asks for the values marked "sync: false".
+services:
+  - type: web
+    name: sayql
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      # Groq's free plan. Each model has its own daily limit, so the second one
+      # adds questions when the first runs out. Both use the same Groq key.
+      # Do not use NVIDIA's free API here: its terms do not allow use on a public site.
+      - key: AI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: AI_MODEL
+        value: qwen/qwen3.8-27b
+      - key: AI_API_KEY
+        sync: false
+      - key: BACKUP_AI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: BACKUP_AI_MODEL
+        value: openai/gpt-oss-120b
+      - key: BACKUP_AI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
