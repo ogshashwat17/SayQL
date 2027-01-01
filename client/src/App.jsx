@@ -11,6 +11,13 @@ const EXAMPLES = [
 
 const show = (value) => (value === null ? "-" : typeof value === "object" ? JSON.stringify(value) : String(value));
 
+function caption({ source, orders }) {
+  const count = orders.length === 1 ? "1 order" : `${orders.length} orders`;
+  if (source === "latest") return "The 5 latest orders. Ask about orders, customers, products or cities to see theirs here.";
+  if (source === "orders") return `The ${count} in your answer.`;
+  return `${orders.length === 100 ? "The first 100 orders" : count} for the ${source} in your answer.`;
+}
+
 async function load(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url} failed`);
@@ -26,7 +33,13 @@ export default function App() {
 
   const rows = data?.rows;
   const orderIds = [...new Set(rows?.map((row) => row.order_id).filter(Number.isInteger))];
-  const ids = orderIds.join(",");
+  // Without order numbers, the names in the answer tell the server whose orders to draw.
+  const names = orderIds.length
+    ? []
+    : [...new Set(rows?.flatMap((row) => Object.values(row)).filter((cell) => typeof cell === "string" && cell.length < 60))];
+  const graphQuery = orderIds.length
+    ? `ids=${orderIds.join(",")}`
+    : new URLSearchParams(names.slice(0, 100).map((name) => ["name", name])).toString();
 
   useEffect(() => {
     load("/overview").then(setOverview, () => setOverview("error"));
@@ -35,11 +48,11 @@ export default function App() {
   useEffect(() => {
     let current = true;
     const update = (value) => current && setGraph(value);
-    load(`/graph?ids=${ids}`).then(update, () => update("error"));
+    load(`/graph?${graphQuery}`).then(update, () => update("error"));
     return () => {
       current = false;
     };
-  }, [ids]);
+  }, [graphQuery]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -113,12 +126,10 @@ export default function App() {
 
       <h2>Order trail</h2>
       <p className="muted">
-        {ids
-          ? `Showing ${orderIds.length === 1 ? "the 1 order" : `all ${orderIds.length} orders`} from your answer.`
-          : "The 5 latest orders. Ask about orders to see theirs here."}
+        {graph?.orders && caption(graph)}
       </p>
       {graph === "error" && <p className="error">Could not load the graph</p>}
-      {Array.isArray(graph) && <Graph orders={graph} />}
+      {graph?.orders && <Graph orders={graph.orders} />}
     </main>
   );
 }

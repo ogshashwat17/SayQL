@@ -263,10 +263,32 @@ app.get("/overview", async (req, res) => {
   }
 });
 
-// /graph?ids=3,7 returns those orders in that sequence. Without ids it returns the 5 latest.
+// Finds the orders behind an answer that lists customers, products or cities, in the answer's sequence.
+const ORDERS_BY_NAME = {
+  customers: `SELECT o.id FROM orders o JOIN customers c ON c.id = o.customer_id
+    WHERE c.name = ANY($1::text[]) ORDER BY ARRAY_POSITION($1::text[], c.name), o.order_date DESC, o.id DESC LIMIT $2`,
+  products: `SELECT o.id FROM orders o JOIN order_items i ON i.order_id = o.id JOIN products p ON p.id = i.product_id
+    WHERE p.name = ANY($1::text[]) GROUP BY o.id ORDER BY MIN(ARRAY_POSITION($1::text[], p.name)), o.order_date DESC, o.id DESC LIMIT $2`,
+  cities: `SELECT o.id FROM orders o JOIN customers c ON c.id = o.customer_id
+    WHERE c.city = ANY($1::text[]) ORDER BY ARRAY_POSITION($1::text[], c.city), o.order_date DESC, o.id DESC LIMIT $2`,
+};
+
+async function findByName(names) {
+  for (const [source, sql] of Object.entries(ORDERS_BY_NAME)) {
+    const { rows } = await db.query(sql, [names, MAX_ROWS]);
+    if (rows.length) return { source, ids: rows.map((row) => row.id) };
+  }
+  return { source: "latest", ids: [] };
+}
+
+// /graph?ids=3,7 returns those orders in that sequence. /graph?name=Asha&name=Ravi returns the
+// orders of those customers, products or cities. With neither, it returns the 5 latest.
 app.get("/graph", async (req, res) => {
-  const ids = String(req.query.ids ?? "").split(",").filter((id) => /^\d{1,9}$/.test(id)).map(Number).slice(0, MAX_ROWS);
+  const names = [req.query.name ?? []].flat().map(String).slice(0, MAX_ROWS);
+  let source = "orders";
+  let ids = String(req.query.ids ?? "").split(",").filter((id) => /^\d{1,9}$/.test(id)).map(Number).slice(0, MAX_ROWS);
   try {
+    if (!ids.length) ({ source, ids } = await findByName(names));
     const { rows } = await db.query(
       `SELECT o.id, o.order_date::text, o.total::float, c.name AS customer, c.city,
         (SELECT COALESCE(JSON_AGG(JSON_BUILD_OBJECT('id', i.id, 'name', p.name, 'quantity', i.quantity) ORDER BY i.id), '[]')
@@ -280,7 +302,7 @@ app.get("/graph", async (req, res) => {
       ORDER BY ARRAY_POSITION($1, o.id), o.order_date DESC, o.id DESC LIMIT $2`,
       [ids, ids.length || 5],
     );
-    res.json(rows);
+    res.json({ source, orders: rows });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Could not load the graph" });
