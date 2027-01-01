@@ -66,7 +66,7 @@ The app runs on Render and the database on Neon. `render.yaml` holds the Render 
 2. Push this folder to GitHub. `.env` is ignored and must stay out.
 3. In Render, choose New, then Blueprint, and pick the repository. Enter the same Groq key for `AI_API_KEY` and `BACKUP_AI_API_KEY`, and `DATABASE_URL`, where the last one uses `readonly_user`, not the Neon owner.
 
-The hosted site uses two free Groq models, because NVIDIA's free API may only be used for internal testing. In production each visitor can ask 8 questions a minute, everyone together 30, and repeated questions are answered from memory for an hour.
+The hosted site uses three free Groq models, because NVIDIA's free API may only be used for internal testing. In production each visitor can ask 8 questions a minute, everyone together 30, and repeated questions are answered from memory for an hour.
 
 ## Safety
 

@@ -12,8 +12,8 @@ services:
         value: production
       - key: NODE_VERSION
         value: "22"
-      # Groq's free plan. Each model has its own daily limit, so the second one
-      # adds questions when the first runs out. Both use the same Groq key.
+      # Groq's free plan. Each model has its own daily limit, so the next one
+      # takes over when one runs out. All three use the same Groq key.
       # Do not use NVIDIA's free API here: its terms do not allow use on a public site.
       - key: AI_BASE_URL
         value: https://api.groq.com/openai/v1
@@ -24,7 +24,7 @@ services:
       - key: BACKUP_AI_BASE_URL
         value: https://api.groq.com/openai/v1
       - key: BACKUP_AI_MODEL
-        value: openai/gpt-oss-120b
+        value: openai/gpt-oss-120b,openai/gpt-oss-20b
       - key: BACKUP_AI_API_KEY
         sync: false
       - key: DATABASE_URL

@@ -34,13 +34,16 @@ function withoutThinking(baseURL, model) {
 }
 
 // Works with any provider that follows the OpenAI format, such as NVIDIA or Groq.
-// The BACKUP_ values are optional. The backup answers when the main model fails.
+// The BACKUP_ values are optional. A backup answers when the main model fails.
+// A model setting can list several models separated by commas. They are tried in that order.
 const providers = ["", "BACKUP_"]
-  .map((prefix) => ({
-    apiKey: process.env[`${prefix}AI_API_KEY`],
-    baseURL: process.env[`${prefix}AI_BASE_URL`],
-    model: process.env[`${prefix}AI_MODEL`],
-  }))
+  .flatMap((prefix) =>
+    (process.env[`${prefix}AI_MODEL`] ?? "").split(",").map((model) => ({
+      apiKey: process.env[`${prefix}AI_API_KEY`],
+      baseURL: process.env[`${prefix}AI_BASE_URL`],
+      model: model.trim(),
+    })),
+  )
   .filter(({ apiKey, baseURL, model }) => apiKey && baseURL && model)
   .map(({ apiKey, baseURL, model }) => ({
     model,
@@ -89,10 +92,13 @@ function cleanSql(text) {
   return (block ? block[1] : answer).trim().replace(/[;\s]+$/, "");
 }
 
-// The second attempt goes to the backup first, because a model tends to repeat its own mistake.
+const waitSeconds = (error) => Number(error.headers?.get("retry-after") || 60);
+
+// Each new attempt starts with the next model, because a model tends to repeat its own mistake.
 async function askModel(messages, attempt) {
   const errors = [];
-  for (const { client, model, options } of attempt === 2 ? providers.toReversed() : providers) {
+  const start = (attempt - 1) % providers.length;
+  for (const { client, model, options } of [...providers.slice(start), ...providers.slice(0, start)]) {
     try {
       const reply = await client.chat.completions.create({ model, temperature: 0, messages, ...options });
       return { model, sql: cleanSql(reply.choices[0].message.content) };
@@ -101,7 +107,9 @@ async function askModel(messages, attempt) {
       errors.push(error);
     }
   }
-  throw errors.find((error) => error instanceof OpenAI.RateLimitError) ?? errors[0];
+  // Report the shortest wait, because any one model is enough to answer.
+  const limited = errors.filter((error) => error instanceof OpenAI.RateLimitError);
+  throw limited.sort((a, b) => waitSeconds(a) - waitSeconds(b))[0] ?? errors[0];
 }
 
 const MAX_ROWS = 100;
@@ -227,7 +235,7 @@ app.post("/ask", answerFromMemory, limits, async (req, res) => {
     });
   } catch (error) {
     if (error instanceof OpenAI.RateLimitError) {
-      const minutes = Math.ceil(Number(error.headers?.get("retry-after") || 60) / 60);
+      const minutes = Math.ceil(waitSeconds(error) / 60);
       return res.status(429).json({
         error: `The AI usage limit is reached. Try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`,
       });
